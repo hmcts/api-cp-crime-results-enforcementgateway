@@ -33,8 +33,10 @@ paths:
     post:
       summary: Confirm an enforcement hearing to Libra (GoB)
       description: >-
-        Sent by Common Platform when an enforcement case is allocated to a court hearing, or an
-        existing allocation is amended. DRAFT contract.
+        Sent by Common Platform (service-cp-crime-results-enforcementworkflow) when Listing confirms
+        or changes the hearing of an enforcement case. The gateway forwards the payload unchanged to
+        Azure APIM (operation "libra-confirmedhearing" under the cppi-v4 API), onward to Libra.
+        DRAFT contract.
       operationId: postConfirmedHearing
       tags:
         - enforcement-hearing
@@ -51,6 +53,14 @@ paths:
           description: Hearing confirmation accepted for processing
         '400':
           description: Invalid payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '502':
+          description: >-
+            Libra (via APIM) rejected the request, failed or did not answer; Libra's status code,
+            when it answered, is carried in ErrorResponse.details
           content:
             application/json:
               schema:
