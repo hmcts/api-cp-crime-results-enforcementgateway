@@ -9,7 +9,7 @@ info:
     internal enforcement-notification endpoint (POST /enforcement-notifications), called by the
     results-processing Function App to notify service-cp-crime-results-enforcementworkflow of a share's
     enforcement NOW requests.
-  version: 0.2.0
+  version: 0.3.0
   contact:
     email: no-reply@hmcts.com
   license:
@@ -18,7 +18,7 @@ info:
 
 servers:
   - description: Draft — to be confirmed (Libra endpoint via APIM)
-    url: https://virtserver.swaggerhub.com/HMCTS-DTS/api-cp-crime-results-enforcementgateway/0.2.0
+    url: https://virtserver.swaggerhub.com/HMCTS-DTS/api-cp-crime-results-enforcementgateway/0.3.0
 
 tags:
   - name: enforcement-hearing
@@ -36,7 +36,9 @@ paths:
         Sent by Common Platform (service-cp-crime-results-enforcementworkflow) when Listing confirms
         or changes the hearing of an enforcement case. The gateway forwards the payload unchanged to
         Azure APIM (operation "libra-confirmedhearing" under the cppi-v4 API), onward to Libra.
-        DRAFT contract.
+        DRAFT contract. Every failure is answered with one status per failure kind (400, 422, 502, 503,
+        504), so the caller can tell a request Libra never got (retry) from one it refused or may have
+        processed (do not resend); since 0.3.0, replacing one 502 for every failure.
       operationId: postConfirmedHearing
       tags:
         - enforcement-hearing
@@ -52,15 +54,46 @@ paths:
         '202':
           description: Hearing confirmation accepted for processing
         '400':
-          description: Invalid payload
+          description: INVALID_PAYLOAD - the request failed the gateway's own validation; not sent to Libra
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '422':
+          description: >-
+            LIBRA_REJECTED: Libra (via APIM) answered a 4xx other than 429 (or a 3xx redirect, not followed: an APIM
+            configuration problem), so it received the confirmation and
+            refused it; sending it again unchanged cannot succeed. Libra's status and errorCode/errorDescription
+            are carried in ErrorResponse.details.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         '502':
           description: >-
-            Libra (via APIM) rejected the request, failed or did not answer; Libra's status code,
-            when it answered, is carried in ErrorResponse.details
+            LIBRA_INVALID_RESPONSE: Libra answered 2xx but the body was empty, unreadable or incomplete. Libra
+            processed the confirmation; the outcome must be treated as unknown and the confirmation not sent again
+            automatically.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '503':
+          description: >-
+            LIBRA_NOT_DELIVERED: the confirmation certainly did not reach Libra (connection refused, connect timeout or
+            unknown host; or Libra/APIM answered 429 or a 5xx other than 504 before handling it). Safe to retry. When Libra or APIM
+            answered, its status is carried in ErrorResponse.details.libraStatus. ENFORCEMENT_DISABLED: the umbrella
+            enforcement feature flag is off in this environment (ENFORCEMENT_ENABLED), so nothing was sent to Libra;
+            the request succeeds only once enforcement is switched on (interim answer, open question O-5).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '504':
+          description: >-
+            LIBRA_OUTCOME_UNKNOWN: no reply within the gateway's read timeout, the connection broke after the
+            confirmation was sent, or APIM answered 504 (its own timeout comes first, while a slow Libra may still
+            process it). Libra may have processed it; do not send it again automatically.
           content:
             application/json:
               schema:
@@ -74,9 +107,12 @@ paths:
         case defendant offence is resulted. The gateway forwards the payload unchanged to Azure
         APIM (operation "libra-hearingresulted" under the cppi-v4 API), which forwards it to Libra
         POST /hearing/result, and returns Libra's HearingResultedResponse body unchanged.
-        Request/response schemas are copied from the Libra Gateway Hearing Event API v0.4.0
-        (CIMD-4246), with two local amendments: nowsDataRequest made optional as agreed with GoB
-        (expected in v0.5.0), and maxLength removed from enum-typed properties (HV000030).
+        Request/response schemas are copied from the Libra Gateway Hearing Event API, aligned with
+        v0.8.0 on 2026-11-18 (CIMD-4246, CIMD-4251), with local amendments listed at the schemas
+        (nowsDataRequest and paymentTerms optional; maxLength removed from enum-typed properties,
+        HV000030). Every failure is answered with one status per failure kind (400, 422, 502, 503,
+        504), so the caller can tell a request Libra never got (retry) from one it refused or may have
+        processed (do not resend); since 0.3.0, replacing one 502 for every failure.
         DRAFT contract.
       operationId: postHearingResulted
       tags:
@@ -123,15 +159,46 @@ paths:
                   accountBalance: 125.5
                   accountNumber: "1234567890"
         '400':
-          description: Invalid payload
+          description: INVALID_PAYLOAD - the request failed the gateway's own validation; not sent to Libra
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '422':
+          description: >-
+            LIBRA_REJECTED: Libra (via APIM) answered a 4xx other than 429 (or a 3xx redirect, not followed: an APIM
+            configuration problem), so it received the hearing result and
+            refused it; sending it again unchanged cannot succeed. Libra's status and errorCode/errorDescription
+            are carried in ErrorResponse.details.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         '502':
           description: >-
-            Libra (via APIM) rejected the request or failed; Libra's status code and
-            errorCode/errorDescription are carried in ErrorResponse.details
+            LIBRA_INVALID_RESPONSE: Libra answered 2xx but the body was empty, unreadable or incomplete. Libra
+            processed the hearing result; the outcome must be treated as unknown and the hearing result not sent again
+            automatically.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '503':
+          description: >-
+            LIBRA_NOT_DELIVERED: the hearing result certainly did not reach Libra (connection refused, connect timeout or
+            unknown host; or Libra/APIM answered 429 or a 5xx other than 504 before handling it). Safe to retry. When Libra or APIM
+            answered, its status is carried in ErrorResponse.details.libraStatus. ENFORCEMENT_DISABLED: the umbrella
+            enforcement feature flag is off in this environment (ENFORCEMENT_ENABLED), so nothing was sent to Libra;
+            the request succeeds only once enforcement is switched on (interim answer, open question O-5).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '504':
+          description: >-
+            LIBRA_OUTCOME_UNKNOWN: no reply within the gateway's read timeout, the connection broke after the
+            hearing result was sent, or APIM answered 504 (its own timeout comes first, while a slow Libra may still
+            process it). Libra may have processed it; do not send it again automatically.
           content:
             application/json:
               schema:
@@ -198,7 +265,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         '503':
-          description: The notification cannot be stored; the caller retries
+          description: >-
+            UNAVAILABLE: the notification cannot be stored; the caller retries. ENFORCEMENT_DISABLED: the umbrella
+            enforcement feature flag is off in this environment (ENFORCEMENT_ENABLED), so nothing is accepted or
+            stored (interim answer, open question O-5).
           content:
             application/json:
               schema:
@@ -1533,17 +1603,24 @@ components:
 
     ErrorResponse:
       type: object
+      required:
+        - error
+        - message
       properties:
         error:
           type: string
-          description: Machine-readable error code
+          description: >-
+            Machine-readable error code. From the gateway: INVALID_PAYLOAD, LIBRA_NOT_DELIVERED, LIBRA_REJECTED,
+            LIBRA_OUTCOME_UNKNOWN, LIBRA_INVALID_RESPONSE, ENFORCEMENT_DISABLED (each response lists its own).
         message:
           type: string
           description: Human-readable error message
         details:
           type: object
           additionalProperties: true
-          description: Additional error context
+          description: >-
+            Additional error context. For a LIBRA_* error it always holds libraStatus (integer; null when Libra gave
+            no response), errorCode and errorDescription (Libra's own, unchanged; null when absent).
         timestamp:
           type: string
           format: date-time
