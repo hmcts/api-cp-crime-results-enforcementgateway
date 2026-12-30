@@ -82,7 +82,7 @@ class OpenApiObjectsTest {
     }
 
     @Test
-    void enforcement_notification_should_require_at_least_one_now() {
+    void enforcement_notification_should_require_at_least_one_now_when_nows_is_present() {
         final EnforcementNotification notification = new EnforcementNotification()
                 .hearingId(java.util.UUID.randomUUID())
                 .hearingDate(LocalDate.parse("2026-10-19"))
@@ -94,6 +94,20 @@ class OpenApiObjectsTest {
                     .extracting(violation -> violation.getPropertyPath().toString())
                     .containsExactly("nows");
         }
+    }
+
+    // CIMD-4834: nows is optional (and nullable) - an Enforcement case hearing-resulted event that built no
+    // enforcement NOW omits nows entirely rather than sending an empty array, so minItems: 1 (still in force
+    // above) never applies to it
+    @Test
+    void enforcement_notification_should_stay_valid_when_nows_is_absent() {
+        final EnforcementNotification notification = new EnforcementNotification()
+                .hearingId(java.util.UUID.randomUUID())
+                .hearingDate(LocalDate.parse("2026-10-19"))
+                .isReshare(false);
+
+        assertThat(notification.getNows()).isNull();
+        assertThat(notificationViolations(notification)).isEmpty();
     }
 
     @Test
